@@ -458,7 +458,7 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 
 For issues, questions, or suggestions:
 - Open an issue on GitHub
-- Contact: support@example.com
+- Contact: Please I don't want to be contacted , Thank you.
 
 ## 🙏 Acknowledgments
 
