@@ -1,0 +1,455 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Cloud Code Platform - AWS CloudFormation Template'
+
+Parameters:
+  DBUsername:
+    Type: String
+    Default: postgres
+    Description: Database admin username
+    MinLength: 1
+    MaxLength: 63
+  
+  DBPassword:
+    Type: String
+    NoEcho: true
+    Description: Database admin password
+    MinLength: 8
+    MaxLength: 63
+  
+  KeyPairName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Name of an existing EC2 KeyPair for SSH access
+  
+  InstanceType:
+    Type: String
+    Default: t3.medium
+    Description: EC2 instance type
+    AllowedValues:
+      - t3.micro
+      - t3.small
+      - t3.medium
+      - t3.large
+      - t3.xlarge
+  
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC ID for the deployment
+  
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: List of subnet IDs for the deployment
+
+Resources:
+  # S3 Bucket for test cases
+  TestCasesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'cloud-code-platform-test-cases-${AWS::AccountId}'
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: DeleteOldVersions
+            Status: Enabled
+            NoncurrentVersionExpirationInDays: 30
+
+  # S3 Bucket Policy
+  TestCasesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref TestCasesBucket
+      PolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+              - s3:ListBucket
+            Resource:
+              - !Sub 'arn:aws:s3:::${TestCasesBucket}'
+              - !Sub 'arn:aws:s3:::${TestCasesBucket}/*'
+
+  # RDS Subnet Group
+  DBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Subnet group for RDS
+      SubnetIds: !Ref SubnetIds
+
+  # RDS Security Group
+  DBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for RDS PostgreSQL
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref WebServerSecurityGroup
+
+  # RDS Database Instance
+  Database:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: cloud-code-platform-db
+      DBInstanceClass: db.t3.micro
+      Engine: postgres
+      EngineVersion: '15.4'
+      MasterUsername: !Ref DBUsername
+      MasterUserPassword: !Ref DBPassword
+      AllocatedStorage: 20
+      StorageType: gp2
+      BackupRetentionPeriod: 7
+      VPCSecurityGroups:
+        - !Ref DBSecurityGroup
+      DBSubnetGroupName: !Ref DBSubnetGroup
+      PubliclyAccessible: false
+      MultiAZ: false
+      DeletionProtection: false
+      StorageEncrypted: true
+
+  # EC2 Security Group
+  WebServerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for web servers
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 3000
+          ToPort: 3000
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 8000
+          ToPort: 8000
+          CidrIp: 0.0.0.0/0
+
+  # IAM Role for EC2
+  EC2InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      Path: /
+      Policies:
+        - PolicyName: CloudCodePlatformEC2Policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                Resource:
+                  - !Sub 'arn:aws:s3:::${TestCasesBucket}'
+                  - !Sub 'arn:aws:s3:::${TestCasesBucket}/*'
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                Resource: '*'
+
+  # IAM Instance Profile
+  EC2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Path: /
+      Roles:
+        - !Ref EC2InstanceRole
+
+  # EC2 Instance
+  WebServerInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      SecurityGroupIds:
+        - !Ref WebServerSecurityGroup
+      KeyName: !Ref KeyPairName
+      IamInstanceProfile: !Ref EC2InstanceProfile
+      ImageId: ami-0c02fb55956c7d316  # Amazon Linux 2023 (us-east-1)
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          # Update system
+          yum update -y
+
+          # Install required packages
+          amazon-linux-extras install docker -y
+          yum install -y git wget unzip
+
+          # Start and enable Docker
+          systemctl start docker
+          systemctl enable docker
+          usermod -a -G docker ec2-user
+
+          # Install Docker Compose
+          curl -L "https://github.com/docker/compose/releases/latest/download/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
+          chmod +x /usr/local/bin/docker-compose
+
+          # Install AWS CLI v2
+          curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+          unzip awscliv2.zip
+          sudo ./aws/install
+          rm -rf aws awscliv2.zip
+
+          # Create application directory
+          mkdir -p /opt/cloud-code-platform
+          cd /opt/cloud-code-platform
+
+          # Configure AWS CLI
+          aws configure set region ${AWS::Region}
+
+          # Login to ECR
+          aws ecr get-login-password --region ${AWS::Region} | docker login --username AWS --password-stdin ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com
+
+          # Create production environment file
+          cat > .env << EOF
+          # Database Configuration
+          DATABASE_URL=postgresql+psycopg2://${DBUsername}:${DBPassword}@${Database.Endpoint.Address}:5432/cloud_code_platform
+
+          # Redis Configuration (using ElastiCache or local)
+          REDIS_URL=redis://localhost:6379/0
+
+          # Security Configuration
+          SECRET_KEY=your-production-secret-key-here-change-this
+          ALGORITHM=HS256
+          ACCESS_TOKEN_EXPIRE_MINUTES=30
+
+          # AWS Configuration
+          AWS_ACCESS_KEY_ID=
+          AWS_SECRET_ACCESS_KEY=
+          AWS_REGION=${AWS::Region}
+          S3_BUCKET_NAME=${TestCasesBucket}
+
+          # Application Configuration
+          DEBUG=False
+          APP_NAME="Cloud Code Platform"
+          API_V1_STR=/api/v1
+
+          # Frontend Configuration
+          REACT_APP_API_URL=http://localhost:8000
+
+          # Production Settings
+          LOG_LEVEL=INFO
+          WORKER_CONCURRENCY=4
+          EOF
+
+          # Create docker-compose.override.yml for production
+          cat > docker-compose.override.yml << EOF
+          version: '3.8'
+
+          services:
+            backend:
+              environment:
+                - ENVIRONMENT=production
+              restart: unless-stopped
+              logging:
+                driver: "awslogs"
+                options:
+                  awslogs-group: "/cloud-code-platform/backend"
+                  awslogs-region: "${AWS::Region}"
+                  awslogs-stream-prefix: "backend"
+
+            frontend:
+              environment:
+                - ENVIRONMENT=production
+              restart: unless-stopped
+              logging:
+                driver: "awslogs"
+                options:
+                  awslogs-group: "/cloud-code-platform/frontend"
+                  awslogs-region: "${AWS::Region}"
+                  awslogs-stream-prefix: "frontend"
+
+            worker:
+              command: celery -A app.worker.celery_app worker --loglevel=info
+              environment:
+                - ENVIRONMENT=production
+              restart: unless-stopped
+              logging:
+                driver: "awslogs"
+                options:
+                  awslogs-group: "/cloud-code-platform/worker"
+                  awslogs-region: "${AWS::Region}"
+                  awslogs-stream-prefix: "worker"
+
+            beat:
+              command: celery -A app.worker.celery_app beat --loglevel=info
+              environment:
+                - ENVIRONMENT=production
+              restart: unless-stopped
+              logging:
+                driver: "awslogs"
+                options:
+                  awslogs-group: "/cloud-code-platform/beat"
+                  awslogs-region: "${AWS::Region}"
+                  awslogs-stream-prefix: "beat"
+          EOF
+
+          # Start the application
+          docker-compose up -d
+
+          # Create health check script
+          cat > /opt/cloud-code-platform/health-check.sh << 'EOF'
+          #!/bin/bash
+          BACKEND_URL="http://localhost:8000/health"
+          FRONTEND_URL="http://localhost:3000"
+
+          echo "=== Cloud Code Platform Health Check ==="
+          echo "Timestamp: $(date)"
+
+          if curl -f -s $BACKEND_URL > /dev/null; then
+              echo "✅ Backend is healthy"
+              curl -s $BACKEND_URL
+          else
+              echo "❌ Backend is not responding"
+          fi
+
+          if curl -f -s $FRONTEND_URL > /dev/null; then
+              echo "✅ Frontend is healthy"
+          else
+              echo "❌ Frontend is not responding"
+          fi
+
+          docker-compose ps
+          echo "=== Health Check Complete ==="
+          EOF
+
+          chmod +x /opt/cloud-code-platform/health-check.sh
+
+          echo "Cloud Code Platform deployment completed!"
+
+  # CloudWatch Log Groups
+  BackendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /cloud-code-platform/backend
+      RetentionInDays: 30
+
+  FrontendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /cloud-code-platform/frontend
+      RetentionInDays: 30
+
+  WorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /cloud-code-platform/worker
+      RetentionInDays: 30
+
+  BeatLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /cloud-code-platform/beat
+      RetentionInDays: 30
+
+  # CloudWatch Alarms
+  CPUAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: "High CPU Utilization"
+      AlarmDescription: "Alarm when CPU exceeds 80%"
+      MetricName: CPUUtilization
+      Namespace: AWS/EC2
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref WebServerInstance
+
+  # SNS Topic for alerts
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: cloud-code-platform-alerts
+      DisplayName: Cloud Code Platform Alerts
+
+  # SNS Subscription (optional - requires email parameter)
+  # AlertsSubscription:
+  #   Type: AWS::SNS::Subscription
+  #   Properties:
+  #     Protocol: email
+  #     TopicArn: !Ref AlertsTopic
+  #     Endpoint: your-email@example.com
+
+  # CloudWatch Alarm Action
+  AlarmAction:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: "High CPU Utilization Action"
+      AlarmDescription: "Send notification when CPU is high"
+      MetricName: CPUUtilization
+      Namespace: AWS/EC2
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref WebServerInstance
+      AlarmActions:
+        - !Ref AlertsTopic
+
+Outputs:
+  WebsiteURL:
+    Description: URL of the Cloud Code Platform
+    Value: !Sub 'http://${WebServerInstance.PublicIp}:3000'
+  
+  APIURL:
+    Description: URL of the Backend API
+    Value: !Sub 'http://${WebServerInstance.PublicIp}:8000'
+  
+  DatabaseEndpoint:
+    Description: RDS Database Endpoint
+    Value: !GetAtt Database.Endpoint.Address
+  
+  S3BucketName:
+    Description: S3 Bucket for test cases
+    Value: !Ref TestCasesBucket
+  
+  InstanceId:
+    Description: EC2 Instance ID
+    Value: !Ref WebServerInstance
+  
+  SecurityGroupId:
+    Description: Security Group ID for web servers
+    Value: !Ref WebServerSecurityGroup

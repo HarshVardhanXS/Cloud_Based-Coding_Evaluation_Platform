@@ -1,0 +1,103 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: cloud_code_platform
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - app-network
+
+  # Redis for Celery
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - app-network
+
+  # Backend API
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@db:5432/cloud_code_platform
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: your-secret-key-change-this-in-production-must-be-32-chars-or-more
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 30
+    volumes:
+      - ./backend:/app
+      - ./test_cases:/app/test_cases
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+      - redis
+    networks:
+      - app-network
+
+  # Python Frontend
+  frontend-python:
+    build: ./frontend-python
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./frontend-python:/app
+    environment:
+      API_BASE_URL: http://backend:8000/api/v1
+      SECRET_KEY: your-secret-key-change-this-in-production-must-be-32-chars
+    depends_on:
+      - backend
+    networks:
+      - app-network
+
+  # Celery Worker
+  worker:
+    build: ./backend
+    command: celery -A app.worker.celery_app worker --loglevel=info
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@db:5432/cloud_code_platform
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: your-secret-key-change-this-in-production-must-be-32-chars
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 30
+    volumes:
+      - ./backend:/app
+      - ./test_cases:/app/test_cases
+    depends_on:
+      - db
+      - redis
+    networks:
+      - app-network
+
+  # Celery Beat Scheduler
+  beat:
+    build: ./backend
+    command: celery -A app.worker.celery_app beat --loglevel=info
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@db:5432/cloud_code_platform
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: your-secret-key-change-this-in-production-must-be-32-chars
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 30
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - db
+      - redis
+    networks:
+      - app-network
+
+volumes:
+  postgres_data:
+
+networks:
+  app-network:
+    driver: bridge

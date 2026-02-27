@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Home - Cloud Code Platform</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; }
+        h1 { color: #333; }
+        .nav { margin: 20px 0; }
+        a { color: #0066cc; margin-right: 20px; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+    <h1>Welcome to Cloud Code Platform</h1>
+    {% if user %}
+        <p>Welcome, <strong>{{ user.username }}</strong>!</p>
+        <div class="nav">
+            <a href="/problems">View Problems</a>
+            <a href="/submissions">My Submissions</a>
+            <a href="/logout">Logout</a>
+        </div>
+    {% else %}
+        <p>Please log in to get started.</p>
+        <div class="nav">
+            <a href="/login">Login</a>
+            <a href="/register">Register</a>
+        </div>
+    {% endif %}
+</body>
+</html>

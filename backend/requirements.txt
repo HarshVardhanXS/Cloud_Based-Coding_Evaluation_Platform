@@ -1,0 +1,45 @@
+# FastAPI and web framework
+fastapi==0.104.1
+uvicorn[standard]==0.28.0
+
+# Database - Updated for async support
+sqlalchemy>=2.0.0
+asyncpg>=0.29.0
+psycopg2-binary>=2.9.9
+alembic>=1.13.0  # Database migrations
+
+# Authentication and security - Updated versions
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4
+python-multipart>=0.0.6
+
+# Configuration
+pydantic-settings>=2.1.0
+pydantic>=2.5.0
+email-validator>=2.0.0
+
+# Task queue
+celery>=5.3.0
+redis>=5.0.0
+
+# HTTP client
+httpx>=0.25.0
+
+# Production hardening
+slowapi>=0.1.9  # Rate limiting
+psutil>=5.9.0   # System monitoring
+
+# Security and monitoring
+python-dotenv>=1.0.0
+structlog>=23.2.0  # Structured logging
+sentry-sdk>=1.38.0  # Error tracking
+
+# Development and testing
+pytest>=7.4.0
+pytest-asyncio>=0.21.0
+pytest-cov>=4.1.0
+black>=23.10.0
+isort>=5.12.0
+flake8>=6.0.0
+mypy>=1.7.0
+bandit>=1.7.5  # Security linting

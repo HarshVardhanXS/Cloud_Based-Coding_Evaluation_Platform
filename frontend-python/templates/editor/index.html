@@ -1,0 +1,233 @@
+{% extends "base.html" %}
+
+{% block title %}Code Editor - {{ problem.title }}{% endblock %}
+
+{% block content %}
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- Problem Description -->
+    <div class="lg:col-span-1">
+        <div class="bg-white shadow rounded-lg">
+            <div class="px-4 py-5 sm:px-6">
+                <h2 class="text-lg font-medium text-gray-900">Problem</h2>
+                <p class="mt-1 text-sm text-gray-600">{{ problem.title }}</p>
+            </div>
+            <div class="border-t border-gray-200 px-4 py-5 sm:p-6">
+                <div class="space-y-4">
+                    <div>
+                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
+                            {% if problem.difficulty == 'easy' %}bg-green-100 text-green-800{% endif %}
+                            {% if problem.difficulty == 'medium' %}bg-yellow-100 text-yellow-800{% endif %}
+                            {% if problem.difficulty == 'hard' %}bg-red-100 text-red-800{% endif %}">
+                            {{ problem.difficulty|title }}
+                        </span>
+                        <span class="ml-2 text-sm text-gray-500">Time: {{ problem.time_limit }}s</span>
+                        <span class="ml-2 text-sm text-gray-500">Memory: {{ problem.memory_limit }}MB</span>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-medium text-gray-700 mb-2">Description</h3>
+                        <p class="text-sm text-gray-600">{{ problem.description }}</p>
+                    </div>
+                    {% if problem.sample_test_cases %}
+                    <div>
+                        <h3 class="text-sm font-medium text-gray-700 mb-2">Sample</h3>
+                        {% for test_case in problem.sample_test_cases[:1] %}
+                        <div class="bg-gray-50 p-3 rounded">
+                            <div class="grid grid-cols-2 gap-2 text-xs">
+                                <div>
+                                    <span class="text-gray-500">Input:</span>
+                                    <pre class="mt-1 bg-white p-2 rounded">{{ test_case.input }}</pre>
+                                </div>
+                                <div>
+                                    <span class="text-gray-500">Output:</span>
+                                    <pre class="mt-1 bg-white p-2 rounded">{{ test_case.output }}</pre>
+                                </div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Code Editor -->
+    <div class="lg:col-span-2">
+        <div class="bg-white shadow rounded-lg">
+            <div class="px-4 py-5 sm:px-6">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-lg font-medium text-gray-900">Code Editor</h2>
+                    <div class="flex items-center space-x-4">
+                        <select id="language" class="text-sm border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
+                            <option value="python">Python 3</option>
+                            <option value="javascript">JavaScript</option>
+                            <option value="java">Java</option>
+                            <option value="cpp">C++</option>
+                        </select>
+                        <button id="submit-btn"
+                                class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
+                            Submit Solution
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="border-t border-gray-200">
+                <div id="editor" class="h-96"></div>
+            </div>
+            <div class="border-t border-gray-200 px-4 py-4 sm:px-6">
+                <div id="submission-status" class="hidden">
+                    <div class="flex items-center space-x-2">
+                        <div id="status-icon" class="w-4 h-4 rounded-full"></div>
+                        <span id="status-text" class="text-sm font-medium"></span>
+                    </div>
+                    <div id="execution-details" class="mt-2 text-sm text-gray-600"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Hidden form for submission -->
+<form id="submission-form" method="POST" action="/submissions" class="hidden">
+    <input type="hidden" name="problem_id" value="{{ problem.id }}">
+    <input type="hidden" name="code" id="code-input">
+    <input type="hidden" name="language" id="language-input">
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    require.config({ paths: { 'vs': 'https://unpkg.com/monaco-editor@0.44.0/min/vs' }});
+    window.MonacoEnvironment = { getWorkerUrl: () => proxy };
+
+    let editor;
+    let proxy;
+
+    // Initialize Monaco Editor
+    require(['vs/editor/editor.main'], function() {
+        editor = monaco.editor.create(document.getElementById('editor'), {
+            value: getDefaultCode('python'),
+            language: 'python',
+            theme: 'vs-light',
+            minimap: { enabled: false },
+            fontSize: 14,
+            lineNumbers: 'on',
+            scrollBeyondLastLine: false,
+            automaticLayout: true
+        });
+
+        // Language change handler
+        document.getElementById('language').addEventListener('change', function(e) {
+            const language = e.target.value;
+            editor.setValue(getDefaultCode(language));
+            monaco.editor.setModelLanguage(editor.getModel(), language);
+        });
+
+        // Submit handler
+        document.getElementById('submit-btn').addEventListener('click', function() {
+            submitSolution();
+        });
+    });
+
+    function getDefaultCode(language) {
+        const templates = {
+            'python': `# Enter your solution here
+def solve():
+    # Read input
+    n = int(input())
+    
+    # Your solution
+    result = n * 2
+    
+    # Print output
+    print(result)
+
+if __name__ == "__main__":
+    solve()`,
+            'javascript': `// Enter your solution here
+function solve() {
+    // Read input
+    const n = parseInt(prompt());
+    
+    // Your solution
+    const result = n * 2;
+    
+    // Print output
+    console.log(result);
+}
+
+solve();`,
+            'java': `import java.util.*;
+
+public class Solution {
+    public static void main(String[] args) {
+        Scanner scanner = new Scanner(System.in);
+        
+        // Read input
+        int n = scanner.nextInt();
+        
+        // Your solution
+        int result = n * 2;
+        
+        // Print output
+        System.out.println(result);
+    }
+}`,
+            'cpp': `#include <iostream>
+using namespace std;
+
+int main() {
+    // Read input
+    int n;
+    cin >> n;
+    
+    // Your solution
+    int result = n * 2;
+    
+    // Print output
+    cout << result << endl;
+    
+    return 0;
+}`
+        };
+        return templates[language] || templates['python'];
+    }
+
+    function submitSolution() {
+        const code = editor.getValue();
+        const language = document.getElementById('language').value;
+        
+        // Update form values
+        document.getElementById('code-input').value = code;
+        document.getElementById('language-input').value = language;
+        
+        // Show submitting status
+        showStatus('submitting', 'Submitting solution...');
+        
+        // Submit form
+        document.getElementById('submission-form').submit();
+    }
+
+    function showStatus(status, message) {
+        const statusDiv = document.getElementById('submission-status');
+        const statusIcon = document.getElementById('status-icon');
+        const statusText = document.getElementById('status-text');
+        
+        statusDiv.classList.remove('hidden');
+        
+        if (status === 'submitting') {
+            statusIcon.className = 'w-4 h-4 rounded-full bg-yellow-400';
+            statusText.className = 'text-sm font-medium text-yellow-700';
+            statusText.textContent = message;
+        } else if (status === 'success') {
+            statusIcon.className = 'w-4 h-4 rounded-full bg-green-400';
+            statusText.className = 'text-sm font-medium text-green-700';
+            statusText.textContent = message;
+        } else if (status === 'error') {
+            statusIcon.className = 'w-4 h-4 rounded-full bg-red-400';
+            statusText.className = 'text-sm font-medium text-red-700';
+            statusText.textContent = message;
+        }
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,42 @@
+# Cloud-Based Coding Platform - Complete Requirements
+# This file contains all Python dependencies needed for the backend
+
+# FastAPI and web framework
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+
+# Database
+sqlalchemy==2.0.23
+asyncpg==0.29.0
+psycopg2-binary==2.9.9
+
+# Authentication and security
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+python-multipart==0.0.6
+
+# Configuration
+pydantic-settings==2.1.0
+
+# Task queue
+celery==5.3.4
+redis==5.0.1
+
+# HTTP client
+httpx==0.25.2
+
+# Production hardening
+slowapi==0.1.9  # Rate limiting
+psutil==5.9.6   # System monitoring
+
+# Development and testing
+pytest==7.4.3
+pytest-asyncio==0.21.1
+black==23.11.0
+isort==5.12.0
+flake8==6.1.0
+mypy==1.7.1
+
+# Additional utilities
+python-dotenv==1.0.0  # For environment variable loading
+aiofiles==23.2.1      # For async file operations
